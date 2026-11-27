@@ -160,6 +160,8 @@ extra/firefox-developer-edition
     Fast, Private & Safe Web Browser (Developer Edition).
 extra/flameshot
     A powerful yet simple to use screenshot software.
+extra/fluidsynth
+    A real-time software synthesizer based on the SoundFont 2 specifications.
 extra/fortune-mod
     The Fortune Cookie Program from BSD games.
 extra/fzf
@@ -228,6 +230,8 @@ extra/lsof
     A utility to list open files.
 extra/libisoburn
     Frontend for libraries libburn and libisofs.
+extra/lilypond
+    Music engraving program, devoted to producing the highest-quality sheet music possible.
 extra/lua-language-server
     A language server for Lua with features like auto-completion and go to definition.
 extra/magic-wormhole
@@ -340,6 +344,8 @@ extra/signal-desktop
     A desktop client for the Signal private messenger.
 extra/smartmontools
     Control and monitor storage systems using SMART for disk health monitoring and failure prediction.
+extra/soundfont-fluid
+    FluidR3 soundfont.
 extra/strace
     Diagnostic utility for tracing system calls and signals.
 extra/speech-dispatcher
