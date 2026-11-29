@@ -1,5 +1,8 @@
 # Microphone Setup and Recording Guide
 
+> PulseAudio was replaced by pipewire-pulse (2026-11); `pactl` and `parecord` still work via
+> PipeWire's PulseAudio server.
+
 ## Current Status
 Based on system checks, your Yeti microphone is **not currently detected** by the system. The available audio devices are:
 - Built-in HDA Intel PCH ALC298 Analog (Card 0, Device 0)
@@ -27,18 +30,18 @@ lsusb | grep -i yeti
 ls /dev/snd/
 ```
 
-### PulseAudio Service Restart
-Instead of rebooting the entire system, restart just the PulseAudio service:
+### Audio Service Restart
+Instead of rebooting the entire system, restart just the PipeWire audio stack (its PulseAudio
+server is pipewire-pulse):
 ```bash
-# Restart PulseAudio (user service)
-systemctl --user restart pulseaudio
-
-# Or use pulseaudio commands
-pulseaudio -k  # Kill current instance
-pulseaudio --start  # Start new instance
+# Restart PipeWire, its PulseAudio server and the session manager (user services)
+systemctl --user restart pipewire pipewire-pulse wireplumber
 
 # Check service status
-systemctl --user status pulseaudio
+systemctl --user status pipewire pipewire-pulse wireplumber
+
+# List devices and streams
+wpctl status
 ```
 
 ## Recording Options
@@ -99,7 +102,7 @@ pactl list short sources
 1. **Reconnect USB**: Unplug and replug the USB cable
 2. **Check USB Cable**: Try a different USB cable
 3. **USB Port**: Try different USB ports (preferably USB 2.0)
-4. **Service Restart**: Restart PulseAudio service instead of full system reboot
+4. **Service Restart**: Restart the PipeWire audio services instead of a full system reboot
 5. **Check Power**: Ensure the microphone's mute button is not engaged
 
 ### After Connection
@@ -116,19 +119,20 @@ arecord -d 5 -f cd -t wav /tmp/test.wav && aplay /tmp/test.wav
 ## Next Steps
 1. Check physical connection and power
 2. Run detection commands again
-3. If not detected, restart PulseAudio service: `systemctl --user restart pulseaudio`
+3. If not detected, restart the audio services:
+   `systemctl --user restart pipewire pipewire-pulse wireplumber`
 4. Once detected, use Audacity for GUI recording or arecord/ffmpeg for CLI
 5. Test with the quick test command above
 
 ## Service Restart Commands
 Instead of rebooting the entire system when troubleshooting audio issues:
 ```bash
-# Quick PulseAudio restart
-pulseaudio -k && pulseaudio --start
+# Restart the PipeWire audio stack (PulseAudio server is pipewire-pulse)
+systemctl --user restart pipewire pipewire-pulse wireplumber
 
-# Full service restart
-systemctl --user restart pulseaudio
+# Check if the services are running
+systemctl --user is-active pipewire pipewire-pulse wireplumber
 
-# Check if service is running
-systemctl --user is-active pulseaudio
+# List devices and streams
+wpctl status
 ```

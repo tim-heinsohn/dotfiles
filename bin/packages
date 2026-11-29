@@ -276,6 +276,8 @@ extra/pacman-contrib
     Contributed scripts and tools for pacman systems. # paccache
 extra/pamixer
     Pulseaudio command-line mixer like amixer.
+extra/pipewire-alsa
+    Low-latency audio/video router and processor - ALSA configuration.
 extra/pipewire-jack
     Low-latency audio/video router and processor - JACK replacement.
 extra/pipewire-pulse

@@ -105,35 +105,101 @@ for pkg in "${all_packages[@]}"; do
 done
 
 # Package replacement map: if the new package conflicts with an explicitly
-# approved predecessor, remove the predecessor before installing the bundle.
+# approved predecessor, replace the predecessor before installing the bundle.
 # Do not infer replacements from pacman errors: that could remove an unrelated
 # package during unattended setup.
+#
+# Official entries: "<conflicting> [<add-on>...]". Add-ons are companions that
+# must go with the predecessor: packages depending on it (pulseaudio-*
+# modules) or superseded by the new stack (pulseaudio-alsa by pipewire-alsa).
+# They are removed first; the conflicting package is then swapped out inside
+# the transaction that installs its replacement, so virtual dependencies such
+# as plasma-pa's pulse-native-provider stay satisfied.
+# AUR entries: a single package, removed before the build.
 declare -A package_replaces=(
-    ["extra/pipewire-pulse"]="pulseaudio"
+    ["extra/pipewire-pulse"]="pulseaudio pulseaudio-alsa pulseaudio-bluetooth"
     ["aur/antigravity"]="antigravity-bin"
 )
+package_replaces["extra/pipewire-pulse"]+=" pulseaudio-equalizer pulseaudio-jack"
+package_replaces["extra/pipewire-pulse"]+=" pulseaudio-lirc pulseaudio-rtp pulseaudio-zeroconf"
 
-remove_official_predecessors() {
-    local package predecessor
+# --ask is an undocumented pacman bitmask of alpm_question_type_t (see
+# /usr/include/alpm.h) that inverts default answers. 4 is
+# ALPM_QUESTION_CONFLICT_PKG: accept removing the conflicting predecessor,
+# which --noconfirm declines. Verified with pacman 7.1.
+readonly pacman_accept_conflict_removal="--ask=4"
+
+# Official packages whose predecessor was replaced in this run
+swapped_packages=()
+
+replace_official_predecessors() {
+    local package conflicting addon
+    local -a predecessors installed_addons
 
     for package in "${official_packages[@]}"; do
-        predecessor="${package_replaces[$package]:-}"
-        if [[ -z "$predecessor" ]] || ! pacman -Q "$predecessor" &>/dev/null; then
-            continue
-        fi
+        read -r -a predecessors <<< "${package_replaces[$package]:-}"
+        [[ ${#predecessors[@]} -gt 0 ]] || continue
+        conflicting="${predecessors[0]}"
+        pacman -Q "$conflicting" &>/dev/null || continue
 
-        echo "Replacing $predecessor with ${package#*/}..."
-        if ! sudo pacman -R --noconfirm "$predecessor"; then
-            echo "Error: could not remove $predecessor required for ${package#*/}." >&2
-            echo "Resolve its dependencies, then rerun packages-install." >&2
+        echo "Replacing $conflicting with ${package#*/}..."
+        # Resolve dependencies before removing anything: a partial upgrade
+        # would otherwise fail the swap after the add-ons are gone.
+        if ! pacman -Sp "$package" >/dev/null; then
+            echo "Error: cannot resolve ${package#*/}; run 'sudo pacman -Syu'," \
+                "then rerun packages-install." >&2
             return 1
         fi
+
+        installed_addons=()
+        for addon in "${predecessors[@]:1}"; do
+            if pacman -Q "$addon" &>/dev/null; then
+                installed_addons+=("$addon")
+            fi
+        done
+        if [[ ${#installed_addons[@]} -gt 0 ]] &&
+            ! sudo pacman -R --noconfirm "${installed_addons[@]}"; then
+            echo "Error: could not remove ${installed_addons[*]}." >&2
+            echo "Resolve their dependencies, then rerun packages-install." >&2
+            return 1
+        fi
+        # Install the replacement alone so the conflict answer cannot apply to
+        # other packages of the bundle (it still covers its own dependencies).
+        if ! sudo pacman -S --needed --noconfirm "$pacman_accept_conflict_removal" \
+            "$package"; then
+            echo "Error: could not replace $conflicting with ${package#*/}." >&2
+            if [[ ${#installed_addons[@]} -gt 0 ]]; then
+                echo "Removed add-ons: ${installed_addons[*]}" >&2
+            fi
+            return 1
+        fi
+        swapped_packages+=("$package")
     done
+}
+
+# Installing pipewire-pulse enables its socket globally, but only for future
+# logins: in the running session PulseAudio keeps the sound cards and browser
+# media stalls (YouTube spinner). Hand over right after the swap; routine
+# reruns leave the audio session alone.
+activate_pipewire_pulse() {
+    [[ " ${swapped_packages[*]} " == *" extra/pipewire-pulse "* ]] || return 0
+    if ! systemctl --user show-environment &>/dev/null; then
+        echo "⚠ No user systemd session; log out and back in to use pipewire-pulse" >&2
+        return 0
+    fi
+    systemctl --user stop pulseaudio.socket pulseaudio.service || true
+    if ! systemctl --user start pipewire.socket pipewire-pulse.socket ||
+        ! systemctl --user restart pipewire.service wireplumber.service \
+            pipewire-pulse.service; then
+        echo "⚠ Could not switch to pipewire-pulse; log out and back in" >&2
+        return 0
+    fi
+    echo "Switched to pipewire-pulse; restart running browsers"
 }
 
 # Install official packages in batch
 if [[ ${#official_packages[@]} -gt 0 ]]; then
-    remove_official_predecessors
+    replace_official_predecessors
     echo "Installing ${#official_packages[@]} official packages..."
     if sudo pacman -S --needed --noconfirm "${official_packages[@]}"; then
         success_count=$((success_count + ${#official_packages[@]}))
@@ -149,6 +215,7 @@ if [[ ${#official_packages[@]} -gt 0 ]]; then
             fi
         done
     fi
+    activate_pipewire_pulse
 fi
 
 # Install AUR packages individually (they can't be batched as easily)

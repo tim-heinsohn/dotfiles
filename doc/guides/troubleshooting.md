@@ -147,6 +147,25 @@ git config --global credential.helper
 gopass git-credential fill
 ```
 
+## Audio Problems
+
+### Symptom: Browser media only shows a spinner (YouTube), no sound anywhere
+
+**Problem**: PulseAudio still runs next to PipeWire/WirePlumber. Both fight over the ALSA
+devices, so applications cannot open an audio sink (`paplay` hangs; PulseAudio logs
+`Failed to create sink input: sink is suspended`).
+
+**Diagnosis**:
+```bash
+LC_ALL=C pactl info | grep 'Server Name'  # healthy: "PulseAudio (on PipeWire 1.x)"
+pacman -Q pulseaudio                      # healthy: package not found
+```
+
+**Solution**: Run `sudo pacman -Syu`, then `bin/packages-install`. It swaps `pulseaudio`
+and its add-ons for `pipewire-pulse` (see `package_replaces`) and switches the running
+session over. Restart the browsers afterwards. A plain `sudo pacman -R pulseaudio` fails
+because `plasma-pa` and `pulseaudio-bluetooth` depend on it.
+
 ## Rollback Procedures
 
 ### Full Rollback
