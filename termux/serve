@@ -2,6 +2,27 @@
 # frozen_string_literal: true
 
 # Dependencies: requires webrick gem (see Gemfile)
+require 'optparse'
+
+port = 8000
+
+OptionParser.new do |opts|
+  opts.banner = 'Usage: termux/serve [options]'
+  opts.separator ''
+  opts.separator 'Serves this repository over HTTP so a phone can fetch termux/setup with curl.'
+  opts.separator 'Needs the webrick gem; run `bundle install` in the repository root if it is missing.'
+  opts.separator ''
+
+  opts.on('-p', '--port PORT', Integer, "Port to listen on (default: #{port})") do |value|
+    port = value
+  end
+
+  opts.on('-h', '--help', 'Show this help and exit') do
+    puts opts
+    exit 0
+  end
+end.parse!(ARGV)
+
 require 'socket'
 require 'webrick'
 
@@ -11,7 +32,6 @@ def read_local_ip
   end&.ip_address || '127.0.0.1'
 end
 
-port = 8000
 local_ip = read_local_ip
 document_root = File.expand_path('..', __dir__)
 

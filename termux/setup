@@ -9,6 +9,32 @@
 #    curl http://PC_IP_ADDRESS:8000/termux/setup | bash
 #
 # Replace PC_IP_ADDRESS with your PC's actual local IP address (e.g. 192.168.1.100)
+# (termux/serve does step 1 and prints the exact curl command.)
+
+usage() {
+    cat <<'EOF'
+Usage: termux/setup [-h|--help]
+
+Prepares a Termux install for SSH access from a PC. Runs on the phone, usually via:
+  curl http://PC_IP_ADDRESS:8000/termux/setup | bash
+
+What it does:
+  - upgrades packages and installs openssh, net-tools, rsync, ranger
+  - sets a NEW random password for the Termux user (printed at the end)
+  - overwrites $PREFIX/etc/ssh/sshd_config and (re)starts sshd on port 8022
+  - prints an ~/.ssh/config snippet for the PC
+  - asks for storage access (termux-setup-storage)
+
+Options:
+  -h, --help    Show this help and exit without changing anything
+EOF
+}
+
+case "${1:-}" in
+    "") ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 1 ;;
+esac
 
 # Exit on any error
 set -e
