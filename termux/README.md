@@ -61,7 +61,8 @@ as the first argument to `fetch-images-and-videos` and `sort-images-and-videos`;
    ```
 
    This mirrors `~/storage/dcim` and `~/storage/pictures` into `/srv/<host>/storage/{dcim,pictures}`.
-   Afterwards it offers to delete media older than 365 days **on the phone** (default: no).
+   Only after every copy succeeded does it offer to delete media older than 365 days **on the
+   phone** (default: no); the copies in `/srv/<host>/storage` are kept.
 
 4. Sort into the archive:
 

@@ -96,11 +96,12 @@ def sync_directories(host, destination_base, quiet:)
   end
 end
 
-def confirm_deletion?(quiet:)
+def confirm_deletion?(host, destination_base, quiet:)
   return false if quiet
   return false unless STDIN.tty?
 
-  print "Delete remote images/videos older than #{RETENTION_DAYS} days? [y/N]: "
+  puts "Copy complete: #{host} is copied to #{destination_base}."
+  print "Now delete images/videos older than #{RETENTION_DAYS} days from #{host} (copies stay here)? [y/N]: "
   STDOUT.flush
   answer = STDIN.gets
   return false unless answer
@@ -128,9 +129,10 @@ def main
     exit 0
   end
 
-  sync_directories(host, destination_base(host), quiet: options[:quiet])
+  destination = destination_base(host)
+  sync_directories(host, destination, quiet: options[:quiet])
 
-  if confirm_deletion?(quiet: options[:quiet])
+  if confirm_deletion?(host, destination, quiet: options[:quiet])
     delete_old_media(host)
   end
 end
