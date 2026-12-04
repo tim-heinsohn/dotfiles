@@ -77,10 +77,14 @@ as the first argument to `fetch-images-and-videos` and `sort-images-and-videos`;
 | Variable | Default | Used by |
 |----------|---------|---------|
 | `TERMUX_SSH_TARGET` | `termux` | fetch, sort (when no HOST argument is given) |
-| `TERMUX_STORAGE_DEST` | `/srv/<host>/storage` | fetch (destination), sort (source) |
+| `TERMUX_STORAGE_DEST` | `/srv/<host>/storage` | fetch (destination), sort (source), see below |
 | `TERMUX_RETENTION_DAYS` | `365` | fetch (remote deletion age) |
 | `TERMUX_SORT_DEST` | `/srv/Bilder` | sort |
 | `RAPID_PHOTO_DOWNLOADER_BIN` | `rapid-photo-downloader` | sort |
+
+`TERMUX_STORAGE_DEST` replaces the per-host directory for **every** phone. Set it for a single
+call only; exported globally (e.g. in `~/.zshrc`) it stages all phones into one directory again,
+where same-named files overwrite each other.
 
 `fetch-images-and-videos --quiet` suppresses output and never deletes, so it is safe for cron.
 

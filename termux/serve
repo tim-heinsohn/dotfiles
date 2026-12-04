@@ -6,7 +6,7 @@ require 'optparse'
 
 port = 8000
 
-OptionParser.new do |opts|
+parser = OptionParser.new do |opts|
   opts.banner = 'Usage: termux/serve [options]'
   opts.separator ''
   opts.separator 'Serves this repository over HTTP so a phone can fetch termux/setup with curl.'
@@ -21,7 +21,14 @@ OptionParser.new do |opts|
     puts opts
     exit 0
   end
-end.parse!(ARGV)
+end
+
+begin
+  parser.parse!(ARGV)
+rescue OptionParser::ParseError => e
+  abort("#{e.message}\n#{parser.banner}")
+end
+abort(parser.banner) unless ARGV.empty?
 
 require 'socket'
 require 'webrick'

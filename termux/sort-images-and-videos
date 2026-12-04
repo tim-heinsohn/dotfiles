@@ -7,6 +7,7 @@ require 'English'
 
 DEFAULT_STORAGE_PARENT = '/srv'
 DEFAULT_STORAGE_SUFFIX = 'storage'
+HOST_PATTERN = /\A[A-Za-z0-9][A-Za-z0-9._@-]*\z/
 DEFAULT_DESTINATION_ROOT = '/srv/Bilder'
 SAMPLE_LINK_BASENAME = '.rapid-photo-downloader-sample'
 SAMPLE_EXTENSIONS = %w[jpg jpeg heic heif dng nef arw raf cr2 cr3 rw2 orf srw]
@@ -41,7 +42,9 @@ def parse_options
     opts.separator 'Tagged images already sorted into /srv/Bilder will not be overwritten unless you delete that history'
     opts.separator '(e.g., remove ~/.local/share/rapid-photo-downloader/downloaded_files.sqlite or use --forget-remembered-files/--reset).'
     opts.separator ''
-    opts.separator 'HOST defaults to the ssh config entry "termux".'
+    opts.separator 'HOST is an ssh config entry; defaults to $TERMUX_SSH_TARGET, then "termux".'
+    opts.separator 'Reads from /srv/<HOST>/storage; $TERMUX_STORAGE_DEST overrides that for every HOST.'
+    opts.separator ''
 
     opts.on('-s', '--source PATH', 'Override source directory (default: /srv/<host>/storage)') do |path|
       options[:source] = path
@@ -65,10 +68,16 @@ def parse_options
     end
   end
 
-  args = parser.parse!(ARGV)
-  host = args.shift || ENV['TERMUX_SSH_TARGET'] || 'termux'
+  begin
+    args = parser.parse!(ARGV)
+  rescue OptionParser::ParseError => e
+    abort("#{e.message}\n#{parser.banner}")
+  end
+  abort(parser.banner) if args.size > 1
+  host = (args.first || ENV['TERMUX_SSH_TARGET'] || 'termux').strip
+  abort("Invalid HOST '#{host}': use an ssh config entry name (letters, digits, . _ @ -)") unless host.match?(HOST_PATTERN)
 
-  [host.strip, options]
+  [host, options]
 end
 
 def command_available?(cmd)

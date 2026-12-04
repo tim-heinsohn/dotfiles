@@ -21,6 +21,7 @@ MEDIA_EXTENSIONS = %w[
 
 DEFAULT_STORAGE_PARENT = '/srv'
 DEFAULT_STORAGE_SUFFIX = 'storage'
+HOST_PATTERN = /\A[A-Za-z0-9][A-Za-z0-9._@-]*\z/
 RETENTION_DAYS = Integer(ENV.fetch('TERMUX_RETENTION_DAYS', '365'))
 
 def parse_options
@@ -31,7 +32,7 @@ def parse_options
     opts.separator ''
     opts.separator 'Mirrors dcim/ and pictures/ from a Termux phone to /srv/<HOST>/storage.'
     opts.separator 'HOST is an ssh config entry; defaults to $TERMUX_SSH_TARGET, then "termux".'
-    opts.separator '$TERMUX_STORAGE_DEST overrides the destination directory.'
+    opts.separator '$TERMUX_STORAGE_DEST overrides the destination for every HOST; set it per call, not globally.'
     opts.separator ''
 
     opts.on('-q', '--quiet', 'Suppress all non-error output and never delete (suitable for cron)') do
@@ -44,9 +45,14 @@ def parse_options
     end
   end
 
-  args = parser.parse!(ARGV)
+  begin
+    args = parser.parse!(ARGV)
+  rescue OptionParser::ParseError => e
+    abort("#{e.message}\n#{parser.banner}")
+  end
   abort(parser.banner) if args.size > 1
   host = (args.first || ENV['TERMUX_SSH_TARGET'] || 'termux').strip
+  abort("Invalid HOST '#{host}': use an ssh config entry name (letters, digits, . _ @ -)") unless host.match?(HOST_PATTERN)
 
   [host, options]
 end
