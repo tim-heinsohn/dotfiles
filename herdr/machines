@@ -1,0 +1,7 @@
+# herdr peer machines: one SSH host per line, as `ssh <host>` reaches it.
+#
+# bin/setup-herdr-integrations saves every host here except the machine it
+# runs on as a herdr machine profile, labelled with the host name. Agents can
+# then reach the agents on that machine with `herdr --machine <host> ...`.
+SMXT3
+SMXT4
