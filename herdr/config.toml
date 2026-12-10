@@ -151,7 +151,19 @@ delivery = "herdr"
 # [ui.sound.agents]
 # droid = "off"
 
+[session]
+# Resume agent panes into their own conversations after a herdr server restart.
+# Needs an integration that reports the session: bin/setup-herdr-integrations
+# installs them for claude, codex, opencode and hermes, and a hook for gemini.
+# Check with: herdr integration status
+resume_agents_on_restore = true
+# Milliseconds between automatic agent restores; 0 starts them without spacing.
+# startup_per_agent_delay_ms = 100
+
 [experimental]
+# Keep each pane's screen history across server restarts
+# (~/.config/herdr/session-history.json). Off: it can hold secrets shown on screen.
+# pane_history = false
 # Allow launching herdr from inside a herdr-managed pane.
 # allow_nested = false
 # Experimental local Kitty graphics rendering for attached clients.
