@@ -17,7 +17,12 @@
 #      reports state and session itself.
 #   3. Installs the herdr skill matching the herdr binary to
 #      ~/.agents/skills/herdr (read by Codex, OpenCode and Gemini CLI) and
-#      links it into ~/.claude/skills.
+#      links it into ~/.claude/skills. Each run refreshes it when herdr
+#      prints a different skill, e.g. after a herdr update.
+#   4. Saves every other host listed in herdr/machines as a herdr machine
+#      profile, so agents here can prompt and read agents there with
+#      `herdr --machine <host> ...`. A host is skipped while SSH to it
+#      needs a password or fails.
 #
 # Idempotent: a run with nothing to do changes no file. Without herdr it
 # prints a note and exits 0.
@@ -25,6 +30,7 @@
 # Dependencies:
 # - herdr 0.9.2+
 # - jq
+# - ssh (key-based access to the peer machines)
 
 set -euo pipefail
 
@@ -33,6 +39,7 @@ GEMINI_HOOK="${REPO_DIR}/herdr/gemini-agent-state.sh"
 GEMINI_SETTINGS="${GEMINI_SETTINGS:-$HOME/.gemini/settings.json}"
 GEMINI_HOOK_NAME="herdr-agent-state"
 GEMINI_EVENTS='["SessionStart","BeforeAgent","BeforeTool","Notification","AfterAgent","SessionEnd"]'
+MACHINES_FILE="${REPO_DIR}/herdr/machines"
 SKILL_DIR="$HOME/.agents/skills/herdr"
 CLAUDE_SKILLS_DIR="$HOME/.claude/skills"
 
@@ -44,8 +51,10 @@ INTEGRATIONS=(
     "hermes:${HERMES_HOME:-$HOME/.hermes}"
 )
 
+# Print the header comment, from the script name down to the dependencies.
 print_help() {
-    sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'
+    awk 'NR > 2 && !/^#/ { exit } NR > 2 { sub(/^# ?/, ""); print }' \
+        "${BASH_SOURCE[0]}"
 }
 
 # Install a herdr integration unless the current version is already there.
@@ -153,6 +162,43 @@ install_skill() {
     fi
 }
 
+# Save each peer from herdr/machines as a machine profile labelled with its
+# host name. herdr machine add starts the peer's herdr server if needed and
+# asks before installing or replacing one, which only works interactively.
+add_peer_machines() {
+    local self peer labels
+
+    if [ ! -f "$MACHINES_FILE" ]; then
+        echo "  machines: skipped, ${MACHINES_FILE} does not exist"
+        return 0
+    fi
+
+    self=$(uname -n)
+    labels=$(herdr machine list --json | jq -r '.[] | .label // empty')
+
+    # Peers come in on fd 3, so ssh and herdr prompts keep the terminal.
+    while read -r peer <&3; do
+        if [ "${peer,,}" = "${self,,}" ]; then
+            continue
+        fi
+        if grep -Fxq "$peer" <<<"$labels"; then
+            echo "  machine ${peer}: up to date"
+            continue
+        fi
+        if ! ssh -n -o BatchMode=yes -o ConnectTimeout=5 "$peer" true 2>/dev/null; then
+            echo "  machine ${peer}: skipped, ssh ${peer} needs a password or fails;" \
+                "authorize this machine's SSH key there and rerun" >&2
+            continue
+        fi
+        if herdr machine add "$peer" --label "$peer"; then
+            echo "  machine ${peer}: added"
+        else
+            echo "  machine ${peer}: herdr machine add failed; run it in a terminal" \
+                "to answer its prompts: herdr machine add ${peer} --label ${peer}" >&2
+        fi
+    done 3< <(grep -Ev '^[[:space:]]*(#|$)' "$MACHINES_FILE" | tr -d '[:blank:]')
+}
+
 main() {
     case "${1:-}" in
         -h | --help)
@@ -183,6 +229,7 @@ main() {
     done
     register_gemini_hook
     install_skill
+    add_peer_machines
 }
 
 if [[ "${SETUP_HERDR_INTEGRATIONS_LIB_ONLY:-0}" != 1 ]]; then
