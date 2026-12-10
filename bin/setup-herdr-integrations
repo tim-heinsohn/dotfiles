@@ -181,7 +181,8 @@ add_peer_machines() {
         if [ "${peer,,}" = "${self,,}" ]; then
             continue
         fi
-        if grep -Fxq "$peer" <<<"$labels"; then
+        # Labels match case-insensitively, as host names do.
+        if grep -Fxqi "$peer" <<<"$labels"; then
             echo "  machine ${peer}: up to date"
             continue
         fi
