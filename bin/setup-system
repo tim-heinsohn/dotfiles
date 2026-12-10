@@ -8,7 +8,7 @@
 #   base       System update, dotfiles, rtk, core packages, services, user groups
 #   languages  Node.js, npm packages, uv tools, Ruby/mise
 #   devtools   Git CLIs, overcommit, terraform-ls, Bun
-#   ai         Aider, Whisper, Tree-sitter, Plannotator
+#   ai         Aider, Whisper, Tree-sitter, Plannotator, herdr integrations
 #   desktop    Wallpapers, scanner
 #   extras     Disk health monitoring, Java 17
 #   all        Everything (default)
@@ -417,6 +417,9 @@ pkg_ai() {
     headline "Plannotator"
     run_if_exists "${DOTFILES_DIR}/bin/setup-plannotator"
 
+    headline "herdr Agent Integrations"
+    run_if_exists "${DOTFILES_DIR}/bin/setup-herdr-integrations"
+
     headline "Tree-sitter Parsers"
     if command -v nvim >/dev/null 2>&1; then
         nvim --headless "+TSUpdateSync" "+qa" || true
@@ -463,7 +466,7 @@ Packages:
   base       System update, dotfiles, rtk, core packages, services, user groups
   languages  Node.js, npm packages, uv tools, Ruby/mise
   devtools   Git CLIs, overcommit, terraform-ls, Bun
-  ai         Aider, Whisper, Tree-sitter, Plannotator
+  ai         Aider, Whisper, Tree-sitter, Plannotator, herdr integrations
   desktop    Wallpapers, scanner
   extras     Disk health monitoring, Java 17
   all        Everything (default)

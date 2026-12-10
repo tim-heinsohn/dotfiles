@@ -1,0 +1,190 @@
+#!/bin/bash
+#
+# setup-herdr-integrations: Connect the coding agents on this machine to herdr
+#
+# Usage: setup-herdr-integrations [-h|--help]
+#
+# Description:
+# Lets herdr reopen agent conversations after a server restart and gives
+# agents the herdr skill so they can read, prompt and wait on each other.
+#
+#   1. Installs herdr's built-in integrations for Claude Code, Codex,
+#      OpenCode and Hermes. Each one reports its session ID, so herdr can
+#      run the agent's resume command when it restores a pane. An agent
+#      whose config directory is missing is skipped.
+#   2. Registers herdr/gemini-agent-state.sh as a Gemini CLI hook in
+#      ~/.gemini/settings.json. herdr has no Gemini integration; the hook
+#      reports state and session itself.
+#   3. Installs the herdr skill matching the herdr binary to
+#      ~/.agents/skills/herdr (read by Codex, OpenCode and Gemini CLI) and
+#      links it into ~/.claude/skills.
+#
+# Idempotent: a run with nothing to do changes no file. Without herdr it
+# prints a note and exits 0.
+#
+# Dependencies:
+# - herdr 0.9.2+
+# - jq
+
+set -euo pipefail
+
+REPO_DIR=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+GEMINI_HOOK="${REPO_DIR}/herdr/gemini-agent-state.sh"
+GEMINI_SETTINGS="${GEMINI_SETTINGS:-$HOME/.gemini/settings.json}"
+GEMINI_HOOK_NAME="herdr-agent-state"
+GEMINI_EVENTS='["SessionStart","BeforeAgent","BeforeTool","Notification","AfterAgent","SessionEnd"]'
+SKILL_DIR="$HOME/.agents/skills/herdr"
+CLAUDE_SKILLS_DIR="$HOME/.claude/skills"
+
+# Built-in integrations: name and the config directory herdr writes into.
+INTEGRATIONS=(
+    "claude:${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    "codex:${CODEX_HOME:-$HOME/.codex}"
+    "opencode:$HOME/.config/opencode"
+    "hermes:${HERMES_HOME:-$HOME/.hermes}"
+)
+
+print_help() {
+    sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# Install a herdr integration unless the current version is already there.
+install_integration() {
+    local name="$1" config_dir="$2" status
+
+    if [ ! -d "$config_dir" ]; then
+        echo "  ${name}: skipped, ${config_dir} does not exist"
+        return 0
+    fi
+
+    status=$(herdr integration status 2>/dev/null | grep -E "^${name}( \([^)]*\))?:" || true)
+    # e.g. "claude: current (v11) (...)"; anything else needs an install.
+    if [[ "$status" =~ :\ current\  ]]; then
+        echo "  ${name}: up to date"
+        return 0
+    fi
+
+    herdr integration install "$name"
+    echo "  ${name}: installed"
+}
+
+# Add the hook to every Gemini event it handles, replacing any older entry
+# of the same name. Leaves other hooks and settings alone.
+register_gemini_hook() {
+    local settings_dir current updated tmp
+
+    if ! command -v gemini >/dev/null 2>&1; then
+        echo "  gemini: skipped, gemini is not on PATH"
+        return 0
+    fi
+    settings_dir=$(dirname "$GEMINI_SETTINGS")
+    if [ ! -d "$settings_dir" ]; then
+        echo "  gemini: skipped, ${settings_dir} does not exist"
+        return 0
+    fi
+    if [ ! -x "$GEMINI_HOOK" ]; then
+        echo "Error: ${GEMINI_HOOK} is missing or not executable." >&2
+        return 1
+    fi
+
+    if [ -s "$GEMINI_SETTINGS" ]; then
+        current=$(jq . "$GEMINI_SETTINGS")
+    else
+        current='{}'
+    fi
+
+    updated=$(jq \
+        --arg name "$GEMINI_HOOK_NAME" \
+        --arg cmd "$GEMINI_HOOK" \
+        --argjson events "$GEMINI_EVENTS" '
+        def entry: {matcher: "*", hooks: [{name: $name, type: "command",
+                                           command: $cmd, timeout: 5000}]};
+        def without_ours: map(select(any(.hooks[]?; .name == $name) | not));
+        .hooks = (.hooks // {})
+        | reduce $events[] as $e (.;
+            .hooks[$e] = (((.hooks[$e] // []) | without_ours) + [entry]))
+        ' <<<"$current")
+
+    if [ "$updated" = "$current" ]; then
+        echo "  gemini: hook up to date"
+        return 0
+    fi
+
+    tmp=$(mktemp "${GEMINI_SETTINGS}.XXXXXX")
+    printf '%s\n' "$updated" > "$tmp"
+    [ -e "$GEMINI_SETTINGS" ] && chmod --reference="$GEMINI_SETTINGS" "$tmp"
+    mv "$tmp" "$GEMINI_SETTINGS"
+    echo "  gemini: hook registered in ${GEMINI_SETTINGS}"
+}
+
+# Install the skill that matches the herdr binary, so it updates with herdr.
+install_skill() {
+    local skill_file="${SKILL_DIR}/SKILL.md" tmp
+
+    tmp=$(mktemp)
+    herdr --skill > "$tmp"
+    if [ ! -s "$tmp" ]; then
+        rm -f "$tmp"
+        echo "Error: herdr --skill printed nothing." >&2
+        return 1
+    fi
+
+    if [ -f "$skill_file" ] && cmp -s "$tmp" "$skill_file"; then
+        rm -f "$tmp"
+        echo "  skill: up to date in ${SKILL_DIR}"
+    else
+        mkdir -p "$SKILL_DIR"
+        chmod 644 "$tmp"
+        mv "$tmp" "$skill_file"
+        echo "  skill: written to ${SKILL_DIR}"
+    fi
+
+    # Claude Code does not read ~/.agents/skills.
+    if [ ! -d "$CLAUDE_SKILLS_DIR" ]; then
+        echo "  skill: Claude link skipped, ${CLAUDE_SKILLS_DIR} does not exist"
+    elif [ -L "${CLAUDE_SKILLS_DIR}/herdr" ] \
+        && [ "$(readlink "${CLAUDE_SKILLS_DIR}/herdr")" = "$SKILL_DIR" ]; then
+        echo "  skill: Claude link up to date"
+    elif [ -e "${CLAUDE_SKILLS_DIR}/herdr" ] || [ -L "${CLAUDE_SKILLS_DIR}/herdr" ]; then
+        echo "  skill: left ${CLAUDE_SKILLS_DIR}/herdr alone, it is not our link" >&2
+    else
+        ln -s "$SKILL_DIR" "${CLAUDE_SKILLS_DIR}/herdr"
+        echo "  skill: linked into ${CLAUDE_SKILLS_DIR}"
+    fi
+}
+
+main() {
+    case "${1:-}" in
+        -h | --help)
+            print_help
+            return 0
+            ;;
+        "") ;;
+        *)
+            echo "Unknown option: $1" >&2
+            print_help >&2
+            return 1
+            ;;
+    esac
+
+    if ! command -v herdr >/dev/null 2>&1; then
+        echo "herdr is not installed; skipping herdr integrations."
+        return 0
+    fi
+    if ! command -v jq >/dev/null 2>&1; then
+        echo "Error: jq is required." >&2
+        return 1
+    fi
+
+    local entry
+    echo "herdr integrations:"
+    for entry in "${INTEGRATIONS[@]}"; do
+        install_integration "${entry%%:*}" "${entry#*:}"
+    done
+    register_gemini_hook
+    install_skill
+}
+
+if [[ "${SETUP_HERDR_INTEGRATIONS_LIB_ONLY:-0}" != 1 ]]; then
+    main "$@"
+fi
