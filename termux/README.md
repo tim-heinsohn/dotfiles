@@ -61,8 +61,10 @@ as the first argument to `fetch-images-and-videos` and `sort-images-and-videos`;
    ```
 
    This mirrors `~/storage/dcim` and `~/storage/pictures` into `/srv/<host>/storage/{dcim,pictures}`.
-   Only after every copy succeeded does it offer to delete media older than 365 days **on the
-   phone** (default: no); the copies in `/srv/<host>/storage` are kept.
+   After every copy succeeded, it offers to delete media older than 365 days **on the phone**
+   (default: no). Only files that exist in `/srv/<host>/storage` with the same size are deleted;
+   the prompt shows how many, and old files without a matching copy are kept. With `--quiet` or
+   without a terminal it never deletes.
 
 4. Sort into the archive:
 
@@ -95,6 +97,9 @@ where same-named files overwrite each other.
   the phone is on another network.
 - **`sshd: command not found` in Termux**: openssh is not installed (e.g. after a Termux
   reinstall); run `pkg install openssh`, or rerun `setup`.
+- **`total size is 0`, folders copied but no files**: Android hides media from Termux. Grant
+  Termux the photos/videos (or "All files") permission in Android's app settings, or run
+  `termux-setup-storage` again. Check with `ssh termux find -L storage/dcim -type f | head`.
 - **Permission denied on `storage/`**: run `termux-setup-storage` again in Termux and allow access.
 - **Password prompts**: the key is not installed; run `ssh-copy-id termux`.
 - **`Too many authentication failures`**: ssh offers every agent key before the password and

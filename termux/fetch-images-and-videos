@@ -3,6 +3,7 @@
 
 require 'optparse'
 require 'fileutils'
+require 'open3'
 require 'shellwords'
 
 OPTIONS = {
@@ -96,12 +97,67 @@ def sync_directories(host, destination_base, quiet:)
   end
 end
 
-def confirm_deletion?(host, destination_base, quiet:)
-  return false if quiet
-  return false unless STDIN.tty?
+def local_copy_empty?(destination_base)
+  SOURCES.none? do |source|
+    Dir.glob(File.join(destination_base, source[:subdir], '**', '*'), File::FNM_DOTMATCH)
+       .any? { |path| File.file?(path) }
+  end
+end
 
-  puts "Copy complete: #{host} is copied to #{destination_base}."
-  print "Now delete images/videos older than #{RETENTION_DAYS} days from #{host} (copies stay here)? [y/N]: "
+def warn_empty_copy(host, destination_base, quiet:)
+  return if quiet
+
+  warn(<<~MSG)
+
+    Warning: #{destination_base} contains folders but no files after syncing #{host}.
+    Android is probably hiding media from Termux. On the phone, grant Termux the
+    photos/videos (or "All files") permission in Android settings → Apps → Termux →
+    Permissions, or run `termux-setup-storage` again in Termux. Check with:
+      ssh #{host} find -L storage/dcim -type f | head
+    Then run this script again.
+  MSG
+end
+
+# Lists media older than RETENTION_DAYS on the phone that also exist locally with the same size.
+# Returns { source => [relative paths] } plus the number of old files that had no matching copy.
+def deletable_media(host, destination_base)
+  name_tests = MEDIA_EXTENSIONS.map { |ext| "-iname #{Shellwords.escape("*.#{ext}")}" }.join(' -o ')
+  confirmed = {}
+  unconfirmed = 0
+
+  SOURCES.each do |source|
+    # Trailing slash: follow the ~/storage/* symlink; %P prints paths relative to it.
+    remote_cmd = "find #{Shellwords.escape("#{source[:remote]}/")} -type f '(' #{name_tests} ')' " \
+                 "-mtime +#{RETENTION_DAYS} -printf '%s\\t%P\\0'"
+    output, status = Open3.capture2('ssh', host, remote_cmd)
+    abort("Failed to list old media on #{host}") unless status.success?
+
+    local_root = File.join(destination_base, source[:subdir])
+    confirmed[source] = output.split("\0").filter_map do |entry|
+      size, path = entry.split("\t", 2)
+      if File.size?(File.join(local_root, path)) == Integer(size)
+        path
+      else
+        unconfirmed += 1
+        nil
+      end
+    end
+  end
+
+  [confirmed, unconfirmed]
+end
+
+def confirm_deletion?(host, count, unconfirmed)
+  if unconfirmed.positive?
+    puts "#{unconfirmed} old file(s) on #{host} have no matching local copy and will be kept."
+  end
+  if count.zero?
+    puts "Nothing older than #{RETENTION_DAYS} days to delete on #{host}."
+    return false
+  end
+
+  print "Copy complete. Delete #{count} image(s)/video(s) older than #{RETENTION_DAYS} days " \
+        "from #{host}? Each has a verified local copy, which stays. [y/N]: "
   STDOUT.flush
   answer = STDIN.gets
   return false unless answer
@@ -109,17 +165,15 @@ def confirm_deletion?(host, destination_base, quiet:)
   %w[y yes].include?(answer.strip.downcase)
 end
 
-def delete_old_media(host)
-  source_paths = SOURCES.map { |source| Shellwords.escape(source[:remote]) }.join(' ')
-  pattern = MEDIA_EXTENSIONS
-            .map { |ext| "-iname #{Shellwords.escape("*.#{ext}")}" }
-            .join(' -o ')
-  remote_cmd = <<~CMD.tr("\n", ' ')
-    find #{source_paths} -type f \( #{pattern} \) -mtime +#{RETENTION_DAYS}
-    -print -delete
-  CMD
+def delete_media(host, confirmed)
+  confirmed.each do |source, paths|
+    next if paths.empty?
 
-  system('ssh', host, remote_cmd) || abort("Failed to delete old media on #{host}")
+    remote_cmd = "cd #{Shellwords.escape("#{source[:remote]}/")} && xargs -0 rm -v -f --"
+    output, status = Open3.capture2('ssh', host, remote_cmd, stdin_data: paths.map { |path| "#{path}\0" }.join)
+    puts output
+    abort("Failed to delete old media in #{source[:remote]} on #{host}") unless status.success?
+  end
 end
 
 def main
@@ -131,10 +185,18 @@ def main
 
   destination = destination_base(host)
   sync_directories(host, destination, quiet: options[:quiet])
-
-  if confirm_deletion?(host, destination, quiet: options[:quiet])
-    delete_old_media(host)
+  if local_copy_empty?(destination)
+    warn_empty_copy(host, destination, quiet: options[:quiet])
+    return
   end
+
+  # Deleting is interactive only: never with --quiet or without a terminal.
+  return if options[:quiet] || !STDIN.tty?
+
+  confirmed, unconfirmed = deletable_media(host, destination)
+  return unless confirm_deletion?(host, confirmed.values.sum(&:size), unconfirmed)
+
+  delete_media(host, confirmed)
 end
 
 main if __FILE__ == $PROGRAM_NAME
