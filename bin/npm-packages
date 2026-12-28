@@ -81,38 +81,34 @@ process.stdin.on("end", () => {
 ' "$package" || true
 }
 
-run_openspec_update_if_needed() {
+# Never run 'openspec update' or 'openspec init' in superskills: OpenSpec 2.x takes its
+# skills/ for an OpenClaw workspace and overwrites tracked files. Only log the steps,
+# because fetch-vendor commits to whichever branch is checked out there.
+remind_openspec_vendoring_if_changed() {
     local before_version="$1"
     local after_version="$2"
 
+    if [ -z "$after_version" ]; then
+        log "openspec version not found; skipping superskills vendoring reminder"
+        return 0
+    fi
+
     if [ "$before_version" = "$after_version" ]; then
-        log "openspec unchanged ($after_version); skipping 'openspec update --force'"
+        log "openspec unchanged ($after_version); no superskills vendoring needed"
         return 0
     fi
 
     if [ ! -d "$OPENSPEC_SUPERSKILLS_REPO/.git" ]; then
-        log "superskills repo not found at $OPENSPEC_SUPERSKILLS_REPO; skipping 'openspec update --force'"
+        log "superskills repo not found at $OPENSPEC_SUPERSKILLS_REPO; skipping vendoring reminder"
         return 0
     fi
 
-    if ! command -v openspec >/dev/null 2>&1; then
-        log "openspec command not found; skipping 'openspec update --force'"
-        return 0
-    fi
-
-    log "openspec changed ($before_version -> $after_version); running 'openspec update --force' in $OPENSPEC_SUPERSKILLS_REPO"
-    pushd "$OPENSPEC_SUPERSKILLS_REPO" >/dev/null || {
-        log "Unable to enter $OPENSPEC_SUPERSKILLS_REPO; skipping 'openspec update --force'"
-        return 0
-    }
-
-    if openspec update --force; then
-        log "✓ Successfully ran 'openspec update --force' in $OPENSPEC_SUPERSKILLS_REPO"
-    else
-        log "⚠ 'openspec update --force' failed in $OPENSPEC_SUPERSKILLS_REPO"
-    fi
-
-    popd >/dev/null
+    log "⚠ openspec changed (${before_version:-not installed} -> $after_version); update the vendored skills manually"
+    log "  In $OPENSPEC_SUPERSKILLS_REPO, check the current branch (fetch-vendor commits to it), then run:"
+    log "    bin/fetch-vendor openspec-skills"
+    log "    git show"
+    log "    bin/distribute --delete"
+    log "  Do not run 'openspec update' or 'openspec init' there; see vendor/skills/README.md"
 }
 
 remove_retired_opencode_smart_title() {
@@ -295,7 +291,7 @@ main() {
             openspec_before_version="$(get_global_npm_package_version "$OPENSPEC_PACKAGE")"
             install_packages
             openspec_after_version="$(get_global_npm_package_version "$OPENSPEC_PACKAGE")"
-            run_openspec_update_if_needed "$openspec_before_version" "$openspec_after_version"
+            remind_openspec_vendoring_if_changed "$openspec_before_version" "$openspec_after_version"
             ;;
         update)
             check_npm
@@ -304,7 +300,7 @@ main() {
             openspec_before_version="$(get_global_npm_package_version "$OPENSPEC_PACKAGE")"
             update_packages
             openspec_after_version="$(get_global_npm_package_version "$OPENSPEC_PACKAGE")"
-            run_openspec_update_if_needed "$openspec_before_version" "$openspec_after_version"
+            remind_openspec_vendoring_if_changed "$openspec_before_version" "$openspec_after_version"
             ;;
         auto)
             check_npm
@@ -313,7 +309,7 @@ main() {
             openspec_before_version="$(get_global_npm_package_version "$OPENSPEC_PACKAGE")"
             install_or_update_packages
             openspec_after_version="$(get_global_npm_package_version "$OPENSPEC_PACKAGE")"
-            run_openspec_update_if_needed "$openspec_before_version" "$openspec_after_version"
+            remind_openspec_vendoring_if_changed "$openspec_before_version" "$openspec_after_version"
             ;;
         cleanup)
             remove_retired_opencode_smart_title
