@@ -94,7 +94,7 @@ remind_openspec_vendoring_if_changed() {
     fi
 
     if [ "$before_version" = "$after_version" ]; then
-        log "openspec unchanged ($after_version); no superskills vendoring needed"
+        log "openspec unchanged ($after_version); skipping superskills vendoring reminder"
         return 0
     fi
 
